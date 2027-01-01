@@ -44,7 +44,7 @@ public final class Summons {
     /** Mở Gemini xong thì trong chừng này nó mở micro. */
     public static final long GEMINI = 6000;
     private static final long MINUTE = 60000;
-    private static final String MIC = "micro ";
+    private static final String MIC = "micro ", FRAME = "khung";
 
     private final Set<String> present = new HashSet<>();
     /** Các dấu hiệu thuộc lần gọi gần nhất, và lúc cái cuối cùng biến mất. */
@@ -123,6 +123,14 @@ public final class Summons {
     /** Khung của trợ lý vừa hiện hay vừa tắt: dấu hiệu tới sau lúc này không còn là của lần gọi trước đưa ra lại. */
     public void window() {
         lastOver = Long.MIN_VALUE / 2;
+        forget(FRAME);
+    }
+
+    /** Khung của trợ lý hiện mà máy không cho biết nó mở micro: chính cái khung là dấu hiệu, và mỗi lần hiện là một lần gọi mới. */
+    public Verdict frame(boolean on, long now) {
+        window();
+        last.clear();
+        return posted(FRAME, 0, on, now);
     }
 
     /** @param age dấu hiệu này có từ bao lâu trước khi tới tay ta */

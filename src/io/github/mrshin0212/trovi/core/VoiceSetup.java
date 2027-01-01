@@ -24,6 +24,8 @@ public final class VoiceSetup {
     public int tries;
     /** Đã học được kiểu mở micro của trợ lý; và Gemini cũng mở y hệt nên không dùng được. */
     public boolean byMic, clash;
+    /** Đã gọi được nhờ thấy khung của trợ lý hiện lên, khỏi cần học cách nó mở micro. */
+    public boolean byFrame;
     /** Mục riêng của vivo 锁屏显示 (hiện trên màn hình khoá) của app này và của app Google; null như trên. */
     public Boolean lockedOk, googleLockedOk;
     public Locked locked = Locked.NONE;
@@ -38,6 +40,11 @@ public final class VoiceSetup {
         APP,
         /** Gemini mở ra mà bị màn hình khoá che. */
         GEMINI;
+
+        /** Lần gọi vừa xong cho biết gì. */
+        public static Locked of(Flow flow) {
+            return flow.blocked() ? APP : flow.shown() && !flow.guessed() ? SHOWN : NONE;
+        }
 
         public static Locked saved(String name) {
             for (Locked l : values()) if (l.name().equals(name)) return l;
@@ -103,11 +110,13 @@ public final class VoiceSetup {
         if (!mayStay && !stayAsked) return step(3, Step.STAY, "Cho app chạy nền", "Thiếu mục này thì về màn hình chính gọi lúc được lúc không.");
         if (!listening) return todo(Step.READ, "Đang chờ máy", "Máy chưa nối với app",
                 "Chờ vài giây. Không được thì tắt rồi bật lại quyền Đọc thông báo.");
-        if (clash) return todo(Step.COPY, "Có lúc không ăn", "Khó nhận ra trợ lý",
-                "Gemini và trợ lý kia mở micro giống hệt nhau nên app chỉ còn dựa vào thông báo của nó. Sao chép chẩn đoán rồi báo lỗi ở trang GitHub của app.");
-        if (tries > 0) return speak("Nói lần nữa", (tries == 1 ? "App đã thấy trợ lý mở micro." : "Hai lần vừa rồi chưa giống nhau.")
-                + " Đợi nó tắt rồi nói lần nữa cho chắc.");
-        if (calls == 0 && !byMic) return speak("Nói thử", "Cứ để màn hình này mở rồi nói, hoặc nói câu gọi mà máy đang dùng. App sẽ nhớ cách trợ lý mở micro.");
+        if (!known()) {
+            if (clash) return todo(Step.COPY, "Có lúc không ăn", "Khó nhận ra trợ lý",
+                    "Gemini và trợ lý kia mở micro giống hệt nhau nên app chỉ còn dựa vào thông báo của nó. Sao chép chẩn đoán rồi báo lỗi ở trang GitHub của app.");
+            if (tries > 0) return speak("Nói lần nữa", (tries == 1 ? "App đã thấy trợ lý mở micro." : "Hai lần vừa rồi chưa giống nhau.")
+                    + " Đợi nó tắt rồi nói lần nữa cho chắc.");
+            if (calls == 0) return speak("Nói thử", "Cứ để màn hình này mở rồi nói, hoặc nói câu gọi mà máy đang dùng. App sẽ nhớ cách nhận ra trợ lý.");
+        }
         return new Hero(Tone.GOOD, Step.NONE, "Đang hoạt động", WAKE, PHRASE,
                 calls > 0 ? "" : "Đã nhận ra trợ lý. Về màn hình chính nói thử.");
     }
@@ -122,6 +131,11 @@ public final class VoiceSetup {
 
     private static Hero speak(String label, String detail) {
         return new Hero(Tone.TODO, Step.NONE, "Bước 4 trên 4", label, PHRASE, detail);
+    }
+
+    /** Đã phân biệt được trợ lý với Gemini. */
+    public boolean known() {
+        return byFrame || byMic && !clash;
     }
 
     public Mark read() {

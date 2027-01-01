@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
@@ -28,7 +29,7 @@ import java.util.Set;
 final class Voice {
     private static final String ON = "giong_bat", WAIT = "giong_doi", LOG = "giong_so", CALLS = "giong_so_lan",
             BLOCKED = "giong_bi_chan", LEARNED = "giong_micro", GEMINI = "giong_micro_gemini", KEPT = "giong_dang_do",
-            LOCKED = "giong_khoa_may", STAY = "giong_giu_thuc", STAY_ASKED = "giong_da_xin_nen", WAKES = "giong_so_lan_danh_thuc", WOKEN = "giong_danh_thuc_luc";
+            SEEN = "giong_thay_micro_tren", FRAME = "giong_qua_khung", LOCKED = "giong_khoa_may", STAY = "giong_giu_thuc", STAY_ASKED = "giong_da_xin_nen", WAKES = "giong_so_lan_danh_thuc", WOKEN = "giong_danh_thuc_luc";
     /** Sổ giữ chừng này việc. Đoạn chẩn đoán gộp các việc cách nhau dưới ONE_CALL_MS vào một dòng và chỉ lấy vài dòng mới nhất. */
     private static final int LOG_LINES = 80, REPORT_LINES = 8;
     private static final long ONE_CALL_MS = 10_000;
@@ -142,11 +143,12 @@ final class Voice {
 
     static void learn(Context c, MicOpen how) {
         Device.prefs(c).edit().putString(LEARNED, how.save()).apply();
+        sawMic(c);
         log(c, "từ giờ nhận ra trợ lý qua micro: " + how.save());
     }
 
     static void learnAgain(Context c) {
-        Device.prefs(c).edit().remove(LEARNED).putInt(CALLS, 0).apply();
+        Device.prefs(c).edit().remove(LEARNED).remove(SEEN).remove(FRAME).putInt(CALLS, 0).apply();
         Watch.get(c).learnAgain();
         log(c, "học lại cách nhận ra trợ lý");
     }
@@ -167,9 +169,36 @@ final class Voice {
         return learned != null && learned.clash(gemini(c));
     }
 
-    /** Đang nhận ra trợ lý qua micro; không thì qua thông báo của nó. */
+    /** Biết cách nhận ra trợ lý qua micro. Máy có còn cho thấy micro của nó không thì xem seesMic. */
     static boolean byMic(Context c) {
         return learned(c) != null && !clash(c);
+    }
+
+    /** Đã thấy trợ lý mở micro trên đúng bản máy này: chỉ cần trông vào micro. */
+    static boolean seesMic(Context c) {
+        return byMic(c) && makeup(c).equals(Device.prefs(c).getString(SEEN, ""));
+    }
+
+    /** Vừa nhận ra trợ lý qua micro. */
+    static void sawMic(Context c) {
+        if (!seesMic(c)) Device.prefs(c).edit().putString(SEEN, makeup(c)).remove(FRAME).apply();
+    }
+
+    /** Bản của máy và của các trợ lý. Cái nào lên bản mới cũng có thể làm app không còn thấy micro, như X200 Pro khi lên Android 17. */
+    private static String makeup(Context c) {
+        StringBuilder s = new StringBuilder().append(Build.VERSION.SDK_INT).append(' ').append(Build.DISPLAY);
+        for (String pkg : VivoAssistant.PACKAGES) s.append(' ').append(Device.version(c, pkg));
+        return s.toString();
+    }
+
+    /** Không thấy micro của trợ lý, đang nhận ra nó qua khung của nó. */
+    static boolean byFrame(Context c) {
+        return Device.prefs(c).getBoolean(FRAME, false);
+    }
+
+    /** Vừa nhận ra trợ lý qua khung của nó. */
+    static void sawFrame(Context c) {
+        Device.prefs(c).edit().putBoolean(FRAME, true).apply();
     }
 
     static boolean mayRead(Context c) {
@@ -206,6 +235,7 @@ final class Voice {
         s.tries = Watch.get(c).tries();
         s.byMic = learned(c) != null;
         s.clash = clash(c);
+        s.byFrame = byFrame(c);
         return s;
     }
 
@@ -273,7 +303,8 @@ final class Voice {
                 + "\nChuông đánh thức: " + WakeJob.state(c) + ", đã kêu " + p.getInt(WAKES, 0) + " lần"
                 + (p.contains(WOKEN) ? ", lần cuối " + p.getString(WOKEN, "") : "")
                 + "\nTrợ lý của vivo: " + (who.length() == 0 ? "không thấy" : who)
-                + "\nNhận ra trợ lý qua: " + (byMic(c) ? "micro " + learned : "thông báo") + (s.clash ? " (micro " + learned + " trùng với Gemini)" : "")
+                + "\nNhận ra trợ lý qua: " + (s.byFrame ? "khung của nó" : byMic(c) ? "micro " + learned : "thông báo hoặc khung của nó")
+                + (s.clash ? " (micro " + learned + " trùng với Gemini)" : "")
                 + "\nGemini mở micro kiểu: " + (gemini.isEmpty() ? "chưa thấy" : gemini)
                 + "\nTrợ lý được dùng micro cả lúc nghỉ: " + (always.isEmpty() ? "không" : always)
                 + "\nMáy tắt app gần đây:" + (ends.length() == 0 ? " không có" : ends)

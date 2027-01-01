@@ -58,7 +58,7 @@ public final class Flow {
     private final boolean wakeFirst;
     private long acceptedAt = -1, lastCallAt = -1, wokenAt = -1, awakeAt = -1, shownAt = -1, linkedAt = -1, focusedAt;
     private int calls;
-    private boolean focused, guessed;
+    private boolean focused, seen, dead, guessed;
     private Problem problem = Problem.NONE;
 
     /** @param wakeFirst đánh thức app Google trước lần gọi đầu, xem {@link #habit}. */
@@ -71,6 +71,7 @@ public final class Flow {
         if (!has && focused) covered(now);
         if (has && !focused) focusedAt = now;
         focused = has;
+        seen |= has;
     }
 
     /** Cửa sổ của ta bị che kín. Gemini mở nhanh thì việc này tới trước cả khi ta có lại tiêu điểm. */
@@ -98,6 +99,11 @@ public final class Flow {
         if (linkedAt < 0) linkedAt = now;
     }
 
+    /** Dịch vụ trợ lý của Google có đang mất không, xem {@link Assistant.Kind#GOOGLE_NOT_RUNNING}. Mất thì vẫn cứ gọi, phòng khi nó chạy lại. */
+    public void dead(boolean is) {
+        dead = is;
+    }
+
     /** Vừa mở màn hình đánh thức của app Google. */
     public void woke(long now) {
         wokenAt = now;
@@ -119,7 +125,8 @@ public final class Flow {
         if (acceptedAt < 0) {
             long ready = Math.max(start, awakeAt);
             if (now - ready >= ACCEPT_LIMIT) {
-                if (focused) return report(Problem.REFUSED);
+                // Dịch vụ trợ lý đã mất thì thứ đang che ta không thể là Gemini.
+                if (focused || dead) return report(Problem.REFUSED);
                 problem = Problem.COVERED;
                 return Step.CLOSE;
             }
@@ -166,6 +173,11 @@ public final class Flow {
     /** Số lần gọi đã được hệ thống nhận. */
     public int calls() {
         return calls;
+    }
+
+    /** Không gọi được lần nào, mà cửa sổ của ta cũng chưa lúc nào lên trên cùng: máy chặn nó. Dịch vụ trợ lý đã mất thì chưa nói được vậy. */
+    public boolean blocked() {
+        return calls == 0 && !seen && !dead;
     }
 
     /** Lần bấm này có mở màn hình đánh thức. */

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.mrshin0212.trovi"
-    android:versionCode="8"
-    android:versionName="1.7">
+    android:versionCode="10"
+    android:versionName="1.9">
 
     <!-- Các quyền dưới đây chỉ dùng cho phần gọi bằng giọng nói. App không có quyền mạng và quyền micro.
          Thiếu quyền đầu thì Android không cho app đang ở nền mở cửa sổ. -->
@@ -23,6 +23,10 @@
         <package android:name="com.vivo.agent" />
         <package android:name="com.vivo.ai.copilot" />
         <provider android:authorities="com.vivo.permissionmanager.provider.permission" />
+        <!-- Để biết dịch vụ nhận giọng nói của máy có còn không. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application

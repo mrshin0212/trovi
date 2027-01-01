@@ -58,10 +58,9 @@ final class MicWatch {
         public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> now) {
             for (AudioPlaybackConfiguration p : now) {
                 if (playing.contains(p)) continue;
-                AudioAttributes kind = p.getAudioAttributes();
-                String name = kind.getUsage() + "/" + kind.getContentType();
-                ear.sound(name, SystemClock.elapsedRealtime());
-                listener.sound(name);
+                String kind = kind(p);
+                ear.sound(kind, SystemClock.elapsedRealtime());
+                listener.sound(kind);
             }
             playing = new ArrayList<>(now);
         }
@@ -71,6 +70,19 @@ final class MicWatch {
         this.context = context;
         this.listener = listener;
         audio = context.getSystemService(AudioManager.class);
+    }
+
+    /** Loại tiếng/loại nội dung, theo số của AudioAttributes. */
+    private static String kind(AudioPlaybackConfiguration p) {
+        AudioAttributes a = p.getAudioAttributes();
+        return a.getUsage() + "/" + a.getContentType();
+    }
+
+    /** Những loại tiếng đang phát, kể cả tiếng có từ trước khi theo dõi. */
+    List<String> sounds() {
+        List<String> out = new ArrayList<>();
+        for (AudioPlaybackConfiguration p : playing) out.add(kind(p));
+        return out;
     }
 
     /** Chỉ theo dõi thứ đang cần. */

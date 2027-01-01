@@ -14,7 +14,7 @@ import android.provider.Settings;
 /**
  * Chuông đánh thức app. Về màn hình chính là máy vivo cho app ngủ, có lúc tắt hẳn (đo trên X200 Pro), nên phải nhờ Android
  * canh hộ: khung của trợ lý hiện hay tắt thì vivo đổi một cài đặt của máy, và hễ cài đặt đó đổi thì Android chạy việc này. Chuông chỉ
- * để đánh thức; có phải lời gọi hay không vẫn do Watch xét qua micro.
+ * để đánh thức; có phải lời gọi hay không thì Watch xét, qua micro hoặc qua chính cái khung đó.
  */
 public class WakeJob extends JobService {
     private static final String BELL = "current_window_type";

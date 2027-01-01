@@ -429,6 +429,47 @@ public class CoreTest {
         eq("mất tiêu điểm là Gemini hiện", true, f.shown());
         eq("thấy tận mắt thì không phải đoán", false, f.guessed());
 
+        // Dịch vụ trợ lý đã mất thì không thể là Gemini đang che: khung của trợ lý vivo giữ tiêu điểm suốt cũng phải báo hỏng, đừng lặng lẽ đóng.
+        f = new Flow(0, false);
+        f.dead(true);
+        eq("dịch vụ mất vẫn cứ gọi, phòng khi nó chạy lại", Flow.Step.CALL, f.tick(Flow.ACCEPT_LIMIT - 1));
+        f.called(false, Flow.ACCEPT_LIMIT - 1);
+        eq("dịch vụ mất mà bị che tới hạn thì báo", Flow.Step.REPORT, f.tick(Flow.ACCEPT_LIMIT));
+        eq("lỗi: máy từ chối", Flow.Problem.REFUSED, f.problem());
+        f = new Flow(0, false);
+        f.dead(true);
+        f.dead(false);
+        f.called(true, 3000);
+        f.focus(true, 3010);
+        f.focus(false, 3400);
+        eq("dịch vụ chạy lại giữa chừng thì Gemini hiện như thường", Flow.Step.CLOSE, f.tick(3480));
+        eq("và không có lỗi nào", Flow.Problem.NONE, f.problem());
+
+        // --- Gọi lúc khoá máy xong thì biết được gì: chỉ nói app này bị chặn khi cửa sổ của nó chưa lần nào lên trên cùng ---
+        f = new Flow(0, false);
+        eq("chưa lên trên cùng, chưa gọi được: cửa sổ bị chặn", VoiceSetup.Locked.APP, VoiceSetup.Locked.of(f));
+        f.focus(true, 100);
+        f.focus(false, 200);
+        eq("đã có lúc lên trên cùng thì không phải bị chặn", VoiceSetup.Locked.NONE, VoiceSetup.Locked.of(f));
+        f = new Flow(0, false);
+        f.focus(true, 0);
+        f.called(false, Flow.ACCEPT_LIMIT - 1);
+        f.tick(Flow.ACCEPT_LIMIT);
+        eq("máy từ chối lệnh gọi cũng không phải bị chặn", VoiceSetup.Locked.NONE, VoiceSetup.Locked.of(f));
+        f = new Flow(0, false);
+        f.dead(true);
+        eq("dịch vụ mất thì chưa kết luận được gì về màn hình khoá", VoiceSetup.Locked.NONE, VoiceSetup.Locked.of(f));
+        f = new Flow(0, false);
+        f.focus(true, 0);
+        f.called(true, 100);
+        eq("gọi rồi mà chưa thấy hiện: không chắc", VoiceSetup.Locked.NONE, VoiceSetup.Locked.of(f));
+        f.focus(false, 300);
+        eq("Gemini hiện", VoiceSetup.Locked.SHOWN, VoiceSetup.Locked.of(f));
+        f = new Flow(0, false);
+        f.called(true, 100);
+        f.tick(100 + Flow.FOCUS_BACK);
+        eq("Gemini hiện mà chỉ là đoán: không chắc", VoiceSetup.Locked.NONE, VoiceSetup.Locked.of(f));
+
         // --- Lời khuyên ---
         List<String> l = Advice.of(Assistant.Kind.GOOGLE, true, true, true, Flow.Problem.NONE, 5);
         eq("mọi thứ ổn: một dòng", 1, l.size());
@@ -466,10 +507,33 @@ public class CoreTest {
         l = Advice.of(Assistant.Kind.GOOGLE, false, false, true, Flow.Problem.NONE, 5);
         has("chưa cài app Google thì khỏi nhắc quyền micro", l, "quyền micro", false);
 
+        // --- Chữ hiện ngay lúc gọi hỏng: nói sai ở đâu, chưa biết thì thôi ---
+        eq("đang gọi bình thường thì chưa có lý do gì", null, Advice.reason(Assistant.Kind.GOOGLE, Flow.Problem.NONE));
+        eq("máy không cho đọc thì không đoán", null, Advice.reason(Assistant.Kind.UNREADABLE, Flow.Problem.NONE));
+        eq("bị che không phải là hỏng", null, Advice.reason(Assistant.Kind.GOOGLE, Flow.Problem.COVERED));
+        reason("dịch vụ trống thì biết ngay, khỏi đợi hết hạn", "Trợ lý Google chưa chạy", Assistant.Kind.GOOGLE_NOT_RUNNING, Flow.Problem.NONE);
+        reason("cài đặt vẫn đúng mà máy từ chối", "Trợ lý Google chưa chạy", Assistant.Kind.GOOGLE, Flow.Problem.REFUSED);
+        reason("nhận lệnh mà không hiện", "Đã gọi nhưng Gemini không hiện", Assistant.Kind.GOOGLE, Flow.Problem.NOT_SHOWN);
+        reason("chưa chọn trợ lý", "Trợ lý mặc định chưa phải là Google", Assistant.Kind.NONE, Flow.Problem.NONE);
+        reason("trợ lý là app khác", "Trợ lý mặc định chưa phải là Google", Assistant.Kind.OTHER, Flow.Problem.NONE);
+        reason("đổi sang app khác sau lần bị từ chối", "Trợ lý mặc định chưa phải là Google", Assistant.Kind.OTHER, Flow.Problem.REFUSED);
+
+        // --- Dòng chẩn đoán về dịch vụ nhận giọng nói: Android khởi động mà thấy nó trống hay trỏ sai thì xoá dịch vụ trợ lý ---
+        eq("nhận giọng nói: null", "trống", Assistant.recognizer(null, false));
+        eq("nhận giọng nói: chuỗi rỗng", "trống", Assistant.recognizer("", false));
+        eq("nhận giọng nói: còn dùng được", GSA, Assistant.recognizer(GSA, true));
+        eq("nhận giọng nói: trỏ tới thứ không còn", VIVO + ", không thấy trong máy", Assistant.recognizer(VIVO, false));
+
         voice();
 
         System.out.println("SỐ BÀI: " + total + ", HỎNG: " + failed);
         if (failed > 0) System.exit(1);
+    }
+
+    /** Lý do phải đúng, và phải là câu mở đầu của lời khuyên ở màn hình Kiểm tra: chạm vào chữ là sang đó, đừng nói hai chuyện khác nhau. */
+    static void reason(String name, String want, Assistant.Kind who, Flow.Problem problem) {
+        eq(name, want, Advice.reason(who, problem));
+        eq(name + ": Kiểm tra nói cùng chuyện", true, Advice.of(who, true, true, true, problem, 5).get(0).startsWith(want));
     }
 
     /** Gọi bằng giọng nói: trợ lý của vivo treo thông báo thì mở Gemini đè lên. */
@@ -819,6 +883,39 @@ public class CoreTest {
         s.window();
         eq("khung vừa hiện mà mới gọi xong thì vẫn nghỉ", Verdict.RESTING, mic(s, m2, nobody, true, t + Summons.REST - 1));
 
+        // --- Máy không cho biết trợ lý mở micro (X200 Pro từ Android 17): chính cái khung hiện lên là dấu hiệu ---
+        s = new Summons();
+        eq("khung hiện thì gọi", Verdict.CALL, s.frame(true, t));
+        eq("khung chớp thêm lần nữa ngay sau đó thì vẫn là lần gọi ấy", Verdict.RESTING, s.frame(true, t + Summons.REST - 1));
+        eq("lần sau khung hiện lại là lần gọi mới, không phải chờ hết một phút", Verdict.CALL, s.frame(true, t + Summons.REST));
+        s = new Summons();
+        eq("đang tắt thì không gọi", Verdict.OFF, s.frame(false, t));
+        eq("bật lại thì gọi được ngay", Verdict.CALL, s.frame(true, t + 10));
+        s = new Summons();
+        s.frame(true, t);
+        s = again(s);
+        eq("máy tắt app sau khi gọi: khung hiện lần nữa thì vẫn gọi", Verdict.CALL, s.frame(true, t + 10_000));
+        s = new Summons();
+        s.frame(true, t);
+        eq("micro của trợ lý tới sau khung một chút thì vẫn là lần gọi ấy", Verdict.RESTING, mic(s, m1, nobody, true, t + 500));
+        s = new Summons();
+        s.frame(true, t);
+        s.window();
+        eq("lần sau máy lại cho thấy micro thì vẫn gọi", Verdict.CALL, mic(s, m1, nobody, true, t + 10_000));
+        s = new Summons();
+        mic(s, m1, nobody, true, t);
+        eq("micro lần trước còn mở mà khung hiện lần nữa thì là lần gọi mới", Verdict.CALL, s.frame(true, t + 10_000));
+        s = new Summons();
+        mic(s, m1, nobody, true, t);
+        s.removed(m1, t + 9500);
+        eq("micro lần trước vừa tắt cũng vậy", Verdict.CALL, s.frame(true, t + 10_000));
+        s = new Summons();
+        s.posted("thông báo", 0, true, t);
+        eq("thông báo của trợ lý đã gọi rồi thì khung không gọi thêm", Verdict.RESTING, s.frame(true, t + 1000));
+        s = new Summons();
+        for (int i = 0; i < Summons.MANY; i++) eq("khung hiện dồn lần " + (i + 1), Verdict.CALL, s.frame(true, t + i * Summons.REST));
+        eq("dồn quá thì tạm dừng như với micro", Verdict.PAUSED, s.frame(true, t + Summons.MANY * Summons.REST));
+
         // Hai app giằng nhau thì có thể thành vòng lặp: Gemini mở, trợ lý kia tắt rồi hiện lại, Gemini mở tiếp...
         s = new Summons();
         long n = t;
@@ -888,6 +985,16 @@ public class CoreTest {
         hero("Gemini mở micro y hệt trợ lý kia thì nói chỉ còn dựa vào thông báo", v, Tone.TODO, Step.COPY, "chỉ còn dựa vào thông báo");
         v.calls = 3;
         hero("từng chạy rồi mới thấy trùng cũng nói", v, Tone.TODO, Step.COPY, "chỉ còn dựa vào thông báo");
+        v.byFrame = true;
+        hero("micro trùng nhau mà nhận ra được qua khung thì vẫn là đang chạy", v, Tone.GOOD, Step.NONE, "Đang hoạt động", "“Hi, Jovi”");
+        v.byMic = v.clash = false;
+        v.tries = 1;
+        hero("nhận ra qua khung rồi thì khỏi đòi nói thêm cho nhớ micro", v, Tone.GOOD, Step.NONE, "Đang hoạt động");
+        v.tries = v.calls = 0;
+        hero("nhận ra qua khung mà cửa sổ chưa mở được lần nào", v, Tone.GOOD, Step.NONE, "Đang hoạt động", "Đã nhận ra trợ lý. Về màn hình chính nói thử.");
+        v.byFrame = false;
+        hero("chưa nhận ra qua đâu cả thì mời nói thử, không hứa là qua micro", v, Tone.TODO, Step.NONE, "Nói thử", "App sẽ nhớ cách nhận ra trợ lý.");
+        v.calls = 3;
         v.byMic = v.clash = false;
         v.mayStay = false;
         hero("từng chạy mà chưa được chạy nền thì chỉ bước 3", v, Tone.TODO, Step.STAY, "Bước 3 trên 4", "Cho app chạy nền");
@@ -921,6 +1028,18 @@ public class CoreTest {
         hero("đủ quyền mà máy chưa nối", v, Tone.TODO, Step.READ, "chưa nối");
         // Mỗi việc cần làm phải có tên nút; không có việc gì thì không có nút.
         for (Step step : Step.values()) eq("nút của việc " + step, step != Step.NONE, !step.button.isEmpty());
+
+        // --- Đã có cách phân biệt trợ lý với Gemini chưa ---
+        v = ready();
+        eq("chưa học gì", false, v.known());
+        v.byMic = true;
+        eq("qua micro", true, v.known());
+        v.clash = true;
+        eq("micro trùng với Gemini thì không tính", false, v.known());
+        v.byFrame = true;
+        eq("qua khung thì micro trùng cũng không sao", true, v.known());
+        v.byMic = v.clash = false;
+        eq("chỉ qua khung", true, v.known());
 
         // --- Nhãn của từng dòng ---
         v = ready();
@@ -1053,6 +1172,8 @@ public class CoreTest {
         eq("chỉ lấy đúng số dòng xin", 3, Brief.of(log, "16/03", 3).size());
         eq("câu có nhắc Gemini hiện mà không mở đầu bằng nó thì chưa phải là được", Brief.End.UNSURE,
                 Brief.of("16/03 10:00:00  bị huỷ trước khi Gemini hiện, cách gọi số 2", "16/03", 1).get(0).end);
+        brief("máy từ chối vì dịch vụ trống", Brief.of("16/03 10:00:00  giọng nói lúc khoá máy: máy không nhận lệnh, dịch vụ trợ lý Google trống, nối app Google sau 5 ms, cách gọi số 2",
+                "16/03", 1).get(0), "10:00", "Giọng nói, lúc khóa máy", "máy không nhận lệnh", Brief.End.BAD);
         eq("sổ trống", 0, Brief.of("", "16/03", 10).size());
         eq("dòng hỏng thì bỏ qua", 1, Brief.of("linh tinh\n16/03 21:16:01  máy không nhận lệnh, cách gọi số 2", "16/03", 10).size());
 
@@ -1183,6 +1304,39 @@ public class CoreTest {
         f.doubt(81, 60_100);
         f.bell("2", 60_200);
         eq("có hai lần thì xét lần sau cùng", 81, f.again(60_200));
+
+        // --- Khung hiện mà máy không cho thấy trợ lý mở micro: chờ một chút rồi xét theo khung và tiếng chào ---
+        f = new Frame();
+        eq("chưa có khung nào thì không chờ gì", false, f.waiting());
+        eq("và không có gì là lời gọi", false, f.call());
+        f.bell("2", 10_000);
+        eq("khung hiện thì chờ xem có micro không", true, f.waiting());
+        eq("hết giờ mà không thấy: khung loại 2 là lúc trợ lý nghe, đo trên X200 Pro", true, f.call());
+        eq("xét rồi thì thôi chờ", false, f.waiting());
+        eq("và không tính thành hai lần gọi", false, f.call());
+        f.bell("2", 20_000);
+        eq("micro của trợ lý mở trong lúc chờ: máy này vẫn cho thấy nó", true, f.leaveToMic());
+        eq("micro đã trả lời thì khỏi xét theo khung", false, f.waiting() || f.call());
+        eq("không có khung nào đang chờ thì micro mở không chứng tỏ điều gì", false, f.leaveToMic());
+        f.bell("2", 30_000);
+        f.bell("0", 30_500);
+        eq("khung tắt trước khi hết giờ thì không phải lời gọi", false, f.waiting() || f.call());
+        f.bell("máy không cho đọc", 40_000);
+        eq("không đọc được cài đặt thì không đoán", false, f.waiting() || f.call());
+        f.bell("1", 50_000);
+        eq("khung loại khác cũng chờ", true, f.waiting());
+        eq("mà im lặng thì chưa chắc là lời gọi", false, f.call());
+        f.bell("1", 60_000);
+        eq("trợ lý cất tiếng chào", true, f.greeted("16/1"));
+        eq("chào thêm tiếng nữa thì không tính lại giờ", false, f.greeted("16/1"));
+        eq("khung loại khác mà trợ lý chào thì là lời gọi", true, f.call());
+        f.bell("1", 70_000);
+        eq("tiếng chào lần trước không tính cho lần này", false, f.call());
+        eq("không chờ gì thì tiếng chào cũng không nói lên gì", false, f.greeted("16/1"));
+        f.bell("2", 80_000);
+        for (String odd : new String[] {"1/2", "4/4", "1/16", "160/1", "6/16"}) eq("tiếng " + odd + " là của nhạc, chuông, app khác", false, f.greeted(odd));
+        eq("loại nội dung nào cũng được, miễn là tiếng của trợ lý", true, f.greeted("16/4"));
+        eq("chờ tiếng chào xong vẫn nhanh hơn chờ hết giờ khi trợ lý chào đúng lúc như trên X200 Pro", true, 610 + Frame.GREETING < Frame.WAIT);
 
         // --- Ghép tiếng báo với lần mở micro ngay sau nó ---
         Ear e = new Ear();

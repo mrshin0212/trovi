@@ -121,7 +121,8 @@ public class VoiceActivity extends Screen {
 
     private void askLearnAgain() {
         open(new Sheet(this, "Học lại cách nhận ra trợ lý?")
-                .text("App sẽ quên cách trợ lý của máy mở micro. Sau đó để màn hình này mở và nói " + VoiceSetup.PHRASE + " hai lần cho app nhớ lại.")
+                .text("App sẽ quên cách nhận ra trợ lý của máy. Sau đó để màn hình này mở rồi nói " + VoiceSetup.PHRASE
+                        + ", một hay hai lần tuỳ máy, cho app nhớ lại.")
                 .button("Thôi", false, () -> { })
                 .button("Học lại", true, () -> Voice.learnAgain(this)));
     }
@@ -183,14 +184,14 @@ public class VoiceActivity extends Screen {
         banner.show(h.tone, h.pill, h.label, h.title, h.detail);
         banner.button(h.step.button, () -> act(h.step));
         // Chỉ cho bấm khi app đã biết phân biệt trợ lý với Gemini; chưa biết mà gọi Gemini từ đây thì app học nhầm micro của Gemini.
-        banner.orb(good ? BannerArt.Orb.WIDE : BannerArt.Orb.SIDE, good && s.byMic ? this::callGemini : null);
+        banner.orb(good ? BannerArt.Orb.WIDE : BannerArt.Orb.SIDE, good && s.known() ? this::callGemini : null);
 
         read.mark(s.read()).hint(s.read() == Mark.YES ? null
                 : "Máy báo bị hạn chế thì vào Thông tin app, bấm ⋮ ở góc trên, cho phép cài đặt bị hạn chế, rồi làm lại.");
         open.mark(s.open()).hint(s.open() == Mark.PART ? "Còn mục 后台弹出界面 trong Thông tin app, phần Quyền." : null);
         stay.mark(s.stay()).hint(s.stay() == Mark.YES ? null : "Thiếu mục này thì về màn hình chính gọi lúc được lúc không.");
-        again.visible(s.byMic);
-        for (Row r : notices) r.visible(!s.byMic || s.clash);
+        again.visible(s.byMic || s.byFrame);
+        for (Row r : notices) r.visible(!s.known());
         lockApp.mark(s.lockedApp()).hint(s.lockedApp().missing() ? "Thông tin app, phần Quyền, bật 锁屏显示." : null);
         lockGoogle.mark(s.lockedGoogle()).hint(s.lockedGoogle().missing() ? "Thông tin app, phần Quyền, bật 锁屏显示." : null);
         keep.on(Voice.stay(this));

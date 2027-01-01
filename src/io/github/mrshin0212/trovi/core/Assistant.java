@@ -38,6 +38,16 @@ public final class Assistant {
         return kind != Kind.NONE && kind != Kind.OTHER;
     }
 
+    /**
+     * Dịch vụ nhận giọng nói của máy (dòng cài đặt "voice_recognition_service"), để ghi vào đoạn chẩn đoán. Android khởi động mà thấy dòng này trống
+     * hoặc trỏ tới thứ không còn thì xoá luôn dịch vụ trợ lý của app Google, thành {@link Kind#GOOGLE_NOT_RUNNING}; bỏ chọn rồi chọn lại
+     * Google thì trợ lý chạy lại nhưng dòng này vẫn y nguyên (đo trên máy ảo Android 16).
+     */
+    public static String recognizer(String setting, boolean installed) {
+        if (pkgOf(setting).isEmpty()) return "trống";
+        return installed ? setting : setting + ", không thấy trong máy";
+    }
+
     private static String pkgOf(String component) {
         if (component == null) return "";
         int slash = component.indexOf('/');

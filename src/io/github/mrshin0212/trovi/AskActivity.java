@@ -1,6 +1,7 @@
 package io.github.mrshin0212.trovi;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -17,7 +18,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
-import android.widget.Toast;
+import io.github.mrshin0212.trovi.core.Advice;
 import io.github.mrshin0212.trovi.core.Assistant;
 import io.github.mrshin0212.trovi.core.Flow;
 import io.github.mrshin0212.trovi.core.VoiceSetup;
@@ -56,6 +57,10 @@ public class AskActivity extends Activity {
     private static final long CLOSE_MS = 400;
     /** Gọi quá chừng này mới bị che thì không phải do Gemini: có thể là cuộc gọi đến. */
     private static final long COVERED_WITHIN_MS = 15000;
+    /** Gọi bằng giọng nói mà hỏng thì chữ nói lý do ở lại chừng này rồi tự đóng. Khung của trợ lý vivo có thể còn che nó trong mấy giây đầu. */
+    private static final long REASON_MS = 15000;
+    /** Chờ mở khoá máy để vào Kiểm tra. Bình thường máy báo lại ngay khi mở khoá xong hoặc thôi không mở nữa. */
+    private static final long UNLOCK_MS = 60000;
 
     private Flow flow;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -88,12 +93,14 @@ public class AskActivity extends Activity {
     /** Có màn hình khác mở đè lên từ lúc nào; 0 là không. Khung của trợ lý hiện lên thì ta chỉ mất tiêu điểm, không tính. */
     private long aboveAt;
     private TextView hint;
+    /** Chữ đang hiện nói sai ở đâu, chứ không phải "Đang gọi": chạm vào là tới chỗ sửa. */
+    private boolean broken;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         FrameLayout root = new FrameLayout(this);
-        // Chạm để huỷ, nhưng chỉ khi đã hiện chữ "Đang gọi": người bấm liền hai cái vào icon thì cái thứ hai rơi vào đây.
+        // Chạm để huỷ, nhưng chỉ khi đã hiện chữ: người bấm liền hai cái vào icon thì cái thứ hai rơi vào đây.
         root.setOnClickListener(v -> {
             if (hint.getVisibility() == View.VISIBLE || stayedAt != 0) finish();
         });
@@ -137,7 +144,8 @@ public class AskActivity extends Activity {
         Assistant who = Device.assistant(this);
         if (!who.worthCalling() && !getIntent().getBooleanExtra(FORCE, false)) {
             Device.rememberNotCalled(this, who);
-            fail();
+            flow = null;
+            fail(who.kind, Flow.Problem.NONE);
             return;
         }
         flow = new Flow(now(), Device.wakeFirst(this));
@@ -148,6 +156,8 @@ public class AskActivity extends Activity {
     }
 
     private void tick() {
+        Assistant.Kind who = Device.assistant(this).kind;
+        flow.dead(who == Assistant.Kind.GOOGLE_NOT_RUNNING);
         switch (flow.tick(now())) {
             case WAKE:
                 wakeGoogle();
@@ -162,11 +172,11 @@ public class AskActivity extends Activity {
                 return;
             case REPORT:
                 note();
-                fail();
+                fail(who, flow.problem());
                 return;
             default:
         }
-        if (flow.slow(now())) hint.setVisibility(View.VISIBLE);
+        if (flow.slow(now())) say(who, Flow.Problem.NONE);
         handler.postDelayed(ticker, TICK_MS);
     }
 
@@ -279,29 +289,72 @@ public class AskActivity extends Activity {
         if (flow == null || noted) return;
         noted = true;
         Device.remember(this, flow, byVoice(), locked);
-        if (locked) Voice.lockedCall(this, flow.calls() == 0 ? VoiceSetup.Locked.APP
-                : flow.shown() && !flow.guessed() ? VoiceSetup.Locked.SHOWN : VoiceSetup.Locked.NONE);
+        if (locked) Voice.lockedCall(this, VoiceSetup.Locked.of(flow));
     }
 
     private boolean byVoice() {
         return getIntent().getBooleanExtra(VOICE, false);
     }
 
-    /** Bấm icon mà hỏng thì mở màn hình Kiểm tra. Gọi bằng giọng nói thì chỉ nhắc một câu, đừng che thứ đang xem. */
-    private void fail() {
-        if (byVoice()) {
-            Toast.makeText(getApplicationContext(), "Gemini không hiện. Nhấn giữ icon Trovi, vào Kiểm tra.", Toast.LENGTH_LONG).show();
-        } else {
-            startActivity(new Intent(this, CheckActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    /**
+     * Bấm icon mà hỏng thì mở màn hình Kiểm tra. Gọi bằng giọng nói thì chỉ để lại chữ nói sai ở đâu, đừng che thứ đang xem. Đừng thay bằng Toast:
+     * lúc khoá máy, cửa sổ này đóng là màn hình tắt theo, không kịp đọc gì (đo trên máy ảo).
+     */
+    private void fail(Assistant.Kind who, Flow.Problem problem) {
+        if (!byVoice()) {
+            check();
+            return;
         }
+        say(who, problem);
+        handler.postDelayed(this::finish, REASON_MS);
+    }
+
+    private void check() {
+        startActivity(new Intent(this, CheckActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
+    }
+
+    /** Chạm vào chữ nói sai ở đâu: sang màn hình Kiểm tra, máy đang khoá thì mời mở khoá trước. */
+    private void repair() {
+        handler.removeCallbacksAndMessages(null);
+        note();
+        if (!Device.locked(this)) {
+            check();
+            return;
+        }
+        handler.postDelayed(this::finish, UNLOCK_MS);
+        getSystemService(KeyguardManager.class).requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+            @Override
+            public void onDismissSucceeded() {
+                check();
+            }
+
+            @Override
+            public void onDismissCancelled() {
+                finish();
+            }
+
+            @Override
+            public void onDismissError() {
+                finish();
+            }
+        });
+    }
+
+    /** Chữ ở cuối màn hình: sai ở đâu nếu đã biết, không thì "Đang gọi". */
+    private void say(Assistant.Kind who, Flow.Problem problem) {
+        String reason = Advice.reason(who, problem);
+        broken = reason != null;
+        String text = broken ? reason + ".\nChạm vào đây để sửa." : "Đang gọi Gemini…";
+        if (!text.contentEquals(hint.getText())) hint.setText(text);
+        hint.setVisibility(View.VISIBLE);
     }
 
     private TextView hint() {
         float dp = getResources().getDisplayMetrics().density;
         TextView t = new TextView(this);
-        t.setText("Đang gọi Gemini…");
         t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
         t.setPadding((int) (20 * dp), (int) (12 * dp), (int) (20 * dp), (int) (12 * dp));
         GradientDrawable pill = new GradientDrawable();
         pill.setColor(0xCC202124);
@@ -309,6 +362,12 @@ public class AskActivity extends Activity {
         t.setBackground(pill);
         t.setTranslationY(-96 * dp);
         t.setVisibility(View.INVISIBLE);
+        // Còn hiện chữ thì đừng để màn hình tắt.
+        t.setKeepScreenOn(true);
+        t.setOnClickListener(v -> {
+            if (broken) repair();
+            else finish();
+        });
         return t;
     }
 

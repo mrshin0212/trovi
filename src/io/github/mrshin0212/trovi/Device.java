@@ -2,12 +2,14 @@ package io.github.mrshin0212.trovi;
 
 import android.Manifest;
 import android.app.KeyguardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import io.github.mrshin0212.trovi.core.Advice;
 import io.github.mrshin0212.trovi.core.Assistant;
@@ -36,6 +38,24 @@ final class Device {
         } catch (SecurityException e) {
             return Assistant.read(null, null, false);
         }
+    }
+
+    /** Dịch vụ nhận giọng nói của máy, xem {@link Assistant#recognizer}. */
+    private static String recognizer(Context c) {
+        String s;
+        try {
+            s = Settings.Secure.getString(c.getContentResolver(), "voice_recognition_service");
+        } catch (SecurityException e) {
+            return "máy không cho đọc";
+        }
+        ComponentName name = s == null ? null : ComponentName.unflattenFromString(s);
+        boolean installed = name != null;
+        try {
+            if (installed) c.getPackageManager().getServiceInfo(name, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            installed = false;
+        }
+        return Assistant.recognizer(s, installed);
     }
 
     /** Phiên bản của một app, null nếu chưa cài. */
@@ -75,7 +95,9 @@ final class Device {
         String log = prefs(c).getString(LOG, "");
         return "Trovi " + version(c, c.getPackageName()) + ", " + stamp()
                 + "\nMáy: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.DISPLAY
+                + "\nMáy khởi động lúc: " + stamp("dd/MM HH:mm", System.currentTimeMillis() - SystemClock.elapsedRealtime())
                 + "\nTrợ lý mặc định: " + name(who)
+                + "\nDịch vụ nhận giọng nói: " + recognizer(c)
                 + "\nApp Google: " + orMissing(version(c, Assistant.GOOGLE_PKG))
                 + "\nApp Gemini: " + orMissing(version(c, GEMINI_PKG))
                 + "\nGiọng nói của Google: " + orMissing(version(c, SPEECH_PKG))
@@ -104,6 +126,7 @@ final class Device {
                 + " ms, gọi " + flow.calls() + " lần nhưng Gemini không hiện";
         else if (flow.problem() == Flow.Problem.COVERED) s = "có màn hình khác đang che (thường là Gemini của lần trước), không gọi";
         else s = "bị huỷ giữa chừng" + (flow.acceptedAfter() < 0 ? ", chưa kịp gọi" : ", đã gọi sau " + flow.acceptedAfter() + " ms");
+        if (flow.calls() == 0 && assistant(c).kind == Assistant.Kind.GOOGLE_NOT_RUNNING) s += ", dịch vụ trợ lý Google trống";
         s += flow.linkedAfter() < 0 ? ", không nối được app Google" : ", nối app Google sau " + flow.linkedAfter() + " ms";
         s += ", cách gọi số " + callType(c).number;
         write(c, (byVoice ? "giọng nói" + (locked ? " lúc khoá máy: " : ": ") : "") + s, flow.problem());
